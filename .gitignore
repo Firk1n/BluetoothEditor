@@ -1,0 +1,46 @@
+# ── Build output ────────────────────────────────────────────────
+[Bb]in/
+[Oo]bj/
+[Dd]ebug/
+[Rr]elease/
+*.user
+*.suo
+*.userprefs
+
+# Publish + installer artifacts — regenerate with:
+#   dotnet publish src/BluetoothEditor/BluetoothEditor.csproj -c Release -o publish-portable-fdd
+#   dotnet publish src/BluetoothEditor.ElevatedHelper/BluetoothEditor.ElevatedHelper.csproj -c Release -o publish-portable-fdd
+#   ISCC installer\setup.iss
+publish-portable-fdd/
+publish-portable/
+publish/
+installer-output/
+
+# ── Test + coverage ─────────────────────────────────────────────
+[Tt]est[Rr]esult*/
+*.coverage
+*.coveragexml
+coverage*.json
+coverage*.xml
+coverage*.info
+
+# ── IDE ─────────────────────────────────────────────────────────
+.vs/
+.vscode/
+.idea/
+*.sln.docstates
+
+# ── NuGet ───────────────────────────────────────────────────────
+*.nupkg
+*.snupkg
+packages/
+!packages/build/
+
+# ── Claude Code ─────────────────────────────────────────────────
+# Personal, machine-specific tool permissions — not shared config.
+.claude/settings.local.json
+
+# ── OS ──────────────────────────────────────────────────────────
+Thumbs.db
+desktop.ini
+.DS_Store
