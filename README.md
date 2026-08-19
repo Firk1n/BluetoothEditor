@@ -18,14 +18,33 @@ toggle each Bluetooth device's `ConnectOnStart` ("auto-connect") flag.
 - **Auto-connect toggle** — writes `ConnectOnStart` under
   `HKLM\SYSTEM\CurrentControlSet\Services\BTHPORT\Parameters\Devices\<MAC>` via a small
   elevated helper, then restarts the Bluetooth radio or service so it takes effect.
+- **Adapter picker** — Windows drives only one Bluetooth radio at a time, so on a machine with both
+  an onboard radio and a USB dongle the loser reports problem code 31 and its devices simply never
+  appear. Pick a preferred adapter and the app disables the rest via `pnputil`. That disable persists
+  across reboots, so the preference holds without the app needing to win anything at boot.
 - Per-device rename and custom icons, tray quick-switch menu, start-with-Windows.
+
+## Notes on the adapter picker
+
+The startup check is **unelevated and silent** — a WMI read of `ConfigManagerErrorCode`. It never
+raises a UAC prompt on its own; if the layout has drifted it only shows a message, and acting on it
+stays an explicit click. In the steady state it is a no-op.
+
+Two states are deliberately *not* actionable:
+
+- **Preferred adapter unplugged** — disabling the remaining radio here would leave the machine with
+  no Bluetooth at all.
+- **Warning dismissed** — `SuppressRadioHardenPrompt` stops the nudge without touching hardware.
+
+Pairings live on the adapter, not in Windows, so switching adapters orphans every paired device;
+the confirmation dialog says so.
 
 ## Layout
 
 | Path | What it is |
 |---|---|
 | `src/BluetoothEditor` | The WPF app (.NET 9, `net9.0-windows10.0.19041.0`) |
-| `src/BluetoothEditor.ElevatedHelper` | Console helper that runs elevated to write HKLM and restart the radio |
+| `src/BluetoothEditor.ElevatedHelper` | Console helper that runs elevated to write HKLM, restart the radio, and enable/disable adapters |
 | `tests/BluetoothEditor.Tests` | xUnit tests over the pure logic (rotation, BT matching, icon guessing, sorting) |
 | `installer/setup.iss` | Inno Setup script |
 

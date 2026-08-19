@@ -156,6 +156,9 @@ public partial class MainViewModel : ObservableObject
             InputHotkeyDisplayText = _settings.InputCycleHotkey.DisplayString;
 
         RebuildHiddenDevices();
+
+        // Silent, unelevated check — see RefreshRadios. Only ever raises a message, never a prompt.
+        RefreshRadios();
     }
 
     public void Initialize(Window window)
@@ -1216,6 +1219,168 @@ public partial class MainViewModel : ObservableObject
 
         _settingsService.SaveImmediate(_settings);
         _hotkeyService.Dispose();
+    }
+
+    // ─────────────────────── bluetooth radios ───────────────────────
+
+    public ObservableCollection<BluetoothRadioInfo> BluetoothRadios { get; } = new();
+
+    /// <summary>Only worth surfacing the radio UI when there is more than one adapter to choose between.</summary>
+    public bool HasMultipleRadios => BluetoothRadios.Count > 1;
+
+    public bool HasPreferredRadio => BluetoothRadios.Any(r => r.IsPreferred);
+
+    /// <summary>
+    /// Raised when the active adapter has drifted from the preference. The window turns this into a
+    /// tray balloon — a message on a tab nobody has open is not a warning.
+    /// </summary>
+    public event Action<string>? RadioAttentionRequested;
+
+    /// <summary>
+    /// Re-announces a warning found during construction. The startup check runs before the window is
+    /// loaded, so the tray icon does not exist yet and the event would go nowhere.
+    /// </summary>
+    public void AnnouncePendingRadioWarning()
+    {
+        if (HasRadioWarning && !string.IsNullOrEmpty(RadioStatusMessage))
+            RadioAttentionRequested?.Invoke(RadioStatusMessage);
+    }
+
+    [ObservableProperty]
+    private string _radioStatusMessage = string.Empty;
+
+    /// <summary>True when the drift is something the user can actually act on.</summary>
+    [ObservableProperty]
+    private bool _hasRadioWarning;
+
+    /// <summary>
+    /// Re-reads the radios and compares them against the stored preference.
+    /// </summary>
+    /// <remarks>
+    /// Deliberately unelevated and silent: this runs at startup, so it must never raise a UAC prompt
+    /// of its own. When the layout has drifted it only sets a message — acting on it stays an explicit
+    /// user click. In the steady state (rival radio disabled, which persists across reboots) this is
+    /// a no-op forever.
+    /// </remarks>
+    public void RefreshRadios()
+    {
+        var previousMessage = RadioStatusMessage;
+        var preferredId = _settings.PreferredRadioInstanceId;
+        var radios = BluetoothRadioService.GetRadios(preferredId);
+
+        BluetoothRadios.Clear();
+        foreach (var radio in radios)
+            BluetoothRadios.Add(radio);
+
+        OnPropertyChanged(nameof(HasMultipleRadios));
+        OnPropertyChanged(nameof(HasPreferredRadio));
+
+        var preferredName = radios.FirstOrDefault(r => r.IsPreferred)?.Name ?? "The preferred adapter";
+        var activeName = radios.FirstOrDefault(r => r.IsHealthy)?.Name ?? "no adapter";
+
+        var (message, warn) = BluetoothRadioService.Evaluate(radios, preferredId) switch
+        {
+            RadioState.PreferredNotActive =>
+                ($"{preferredName} is set as preferred but Windows is using {activeName}.", true),
+
+            // Not actionable: disabling the remaining radio while the preferred one is unplugged
+            // would leave the machine with no Bluetooth at all.
+            RadioState.PreferredMissing =>
+                ($"Preferred Bluetooth adapter isn't connected — Windows is using {activeName}.", false),
+
+            RadioState.NotHardened when !_settings.SuppressRadioHardenPrompt =>
+                ($"{preferredName} works, but another adapter is still enabled and can take over on the next restart.", true),
+
+            _ => (string.Empty, false)
+        };
+
+        var isNewWarning = warn && message != previousMessage;
+
+        RadioStatusMessage = message;
+        HasRadioWarning = warn;
+
+        // Only on a change, so a manual refresh doesn't re-balloon what the user already saw.
+        if (isNewWarning)
+            RadioAttentionRequested?.Invoke(message);
+    }
+
+    [RelayCommand]
+    private async Task MakeRadioPreferredAsync(BluetoothRadioInfo? radio)
+    {
+        if (radio == null) return;
+
+        if (!BluetoothRadioService.IsValidRadioInstanceId(radio.InstanceId))
+        {
+            StatusText = $"Refusing to act on a malformed instance ID for {radio.Name}";
+            return;
+        }
+
+        var rivals = BluetoothRadios.Where(r => !ReferenceEquals(r, radio)).ToList();
+        if (rivals.Count > 0 && !ConfirmRadioSwitch(radio, rivals)) return;
+
+        StatusText = $"Requesting admin permission to switch to {radio.Name}...";
+        var success = await ElevationHelper.SetActiveRadioAsync(radio.InstanceId);
+
+        if (!success)
+        {
+            // The helper restores the previous adapter rather than leaving the machine with none,
+            // so the UI has to re-read: the layout may well have changed even though this failed.
+            RefreshRadios();
+
+            StatusText = $"Couldn't bring up {radio.Name} — previous adapter restored. " +
+                         "Unplug and replug it, or restart, then try again";
+            return;
+        }
+
+        _settings.PreferredRadioInstanceId = radio.InstanceId;
+        _settings.SuppressRadioHardenPrompt = false;
+        _settingsService.Save(_settings);
+
+        RefreshRadios();
+
+        // Windows does not always bring the radio up the instant pnputil returns.
+        var live = BluetoothRadios.FirstOrDefault(r => r.IsPreferred)?.IsHealthy == true;
+        StatusText = live
+            ? $"{radio.Name} is now the active Bluetooth radio — paired devices must be paired again to it"
+            : $"Switched to {radio.Name}, but Windows hasn't brought it up yet — a restart may be needed";
+    }
+
+    [RelayCommand]
+    private void ClearPreferredRadio()
+    {
+        _settings.PreferredRadioInstanceId = null;
+        _settings.SuppressRadioHardenPrompt = false;
+        _settingsService.Save(_settings);
+
+        RefreshRadios();
+        StatusText = "Cleared the preferred adapter — the app will no longer manage Bluetooth radios";
+    }
+
+    /// <summary>Stops the "another adapter is still enabled" nudge without changing any hardware state.</summary>
+    [RelayCommand]
+    private void DismissRadioWarning()
+    {
+        _settings.SuppressRadioHardenPrompt = true;
+        _settingsService.Save(_settings);
+
+        RadioStatusMessage = string.Empty;
+        HasRadioWarning = false;
+    }
+
+    private static bool ConfirmRadioSwitch(BluetoothRadioInfo target, IReadOnlyList<BluetoothRadioInfo> rivals)
+    {
+        var names = string.Join(", ", rivals.Select(r => r.Name));
+
+        var dialog = new WarningDialog(
+            $"Make {target.Name} the only Bluetooth adapter?",
+            $"This disables {names}. The disable persists across restarts, which is what stops the " +
+            "other adapter from taking over at boot — re-enable it here or in Device Manager to undo." +
+            Environment.NewLine + Environment.NewLine +
+            "Pairings are stored on the adapter itself, not in Windows, so every device you have paired " +
+            "will need pairing again. Remove them from Windows Bluetooth settings first, otherwise they " +
+            "will look paired but refuse to connect.");
+
+        return dialog.ShowDialog() == true;
     }
 }
 

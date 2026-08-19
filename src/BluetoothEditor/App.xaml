@@ -380,6 +380,7 @@
             <!-- ══════════════════════════════════════════
                  CONVERTERS
                  ══════════════════════════════════════════ -->
+            <helpers:AllTrueToCollapsedConverter x:Key="AllTrueToCollapsed"/>
             <helpers:IconKeyToGeometryConverter x:Key="IconKeyToGeometry"/>
             <helpers:IconKeyToImageSourceConverter x:Key="IconKeyToImageSource"/>
 
