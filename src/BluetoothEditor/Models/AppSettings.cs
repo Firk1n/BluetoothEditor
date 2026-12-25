@@ -17,6 +17,15 @@ public class AppSettings
     public Dictionary<string, string> HiddenDeviceNames { get; set; } = new();
 
     public bool SuppressAutoConnectWarning { get; set; }
+
+    /// <summary>
+    /// PnP instance ID of the Bluetooth radio that should own the stack on a machine with more than
+    /// one. Null means "no opinion" and the app leaves radio configuration alone entirely.
+    /// </summary>
+    public string? PreferredRadioInstanceId { get; set; }
+
+    /// <summary>Stops the startup check from offering to disable a rival radio again.</summary>
+    public bool SuppressRadioHardenPrompt { get; set; }
     public Dictionary<string, string> DeviceIconOverrides { get; set; } = new();
     public Dictionary<string, string> DeviceAliases { get; set; } = new();
 

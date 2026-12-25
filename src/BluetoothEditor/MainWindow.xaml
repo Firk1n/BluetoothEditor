@@ -61,7 +61,7 @@
              MAIN CONTENT
              ══════════════════════════════════════════ -->
         <Border Grid.Row="1" Padding="20,16">
-            <TabControl Background="Transparent" BorderThickness="0" Padding="0">
+            <TabControl x:Name="RootTabs" Background="Transparent" BorderThickness="0" Padding="0">
 
                 <!-- ═══════════════════════════════════
                      AUDIO DEVICES TAB
@@ -657,12 +657,13 @@
                 <!-- ═══════════════════════════════════
                      BLUETOOTH DEVICES TAB
                      ═══════════════════════════════════ -->
-                <TabItem Header="Bluetooth Devices" Style="{StaticResource TabItemStyle}">
+                <TabItem x:Name="BluetoothTab" Header="Bluetooth Devices" Style="{StaticResource TabItemStyle}">
                     <Border Background="{StaticResource BgCardBrush}" CornerRadius="0,12,12,12"
                             BorderBrush="{StaticResource BorderSubtleBrush}" BorderThickness="1,0,1,1"
                             Padding="20">
                         <Grid>
                             <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
                                 <RowDefinition Height="Auto"/>
                                 <RowDefinition Height="*"/>
                             </Grid.RowDefinitions>
@@ -676,15 +677,117 @@
                                         Command="{Binding RefreshAllCommand}"/>
                             </DockPanel>
 
+                            <!-- ═══ Adapters — only shown when the machine actually has a choice to make ═══ -->
+                            <Border Grid.Row="1" Margin="0,0,0,16" Padding="16,12" CornerRadius="10"
+                                    Background="{StaticResource BgOverlayBrush}"
+                                    BorderBrush="{StaticResource BorderSubtleBrush}" BorderThickness="1"
+                                    Visibility="{Binding HasMultipleRadios, Converter={StaticResource BoolToVis}}">
+                                <StackPanel>
+                                    <DockPanel Margin="0,0,0,10">
+                                        <TextBlock Text="Bluetooth Adapters" FontSize="14" FontWeight="Bold"
+                                                   Foreground="{StaticResource TextPrimaryBrush}" VerticalAlignment="Center"/>
+                                        <Button Content="Stop managing" DockPanel.Dock="Right" HorizontalAlignment="Right"
+                                                Style="{StaticResource GhostButton}"
+                                                Command="{Binding ClearPreferredRadioCommand}"
+                                                Visibility="{Binding HasPreferredRadio, Converter={StaticResource BoolToVis}}"/>
+                                    </DockPanel>
+
+                                    <TextBlock Text="Windows drives only one Bluetooth adapter at a time; the others report a driver error."
+                                               Foreground="{StaticResource TextMutedBrush}" FontSize="11"
+                                               TextWrapping="Wrap" Margin="0,0,0,10"/>
+
+                                    <!-- Drift warning -->
+                                    <Border CornerRadius="8" Padding="12,8" Margin="0,0,0,10"
+                                            Background="{StaticResource AccentOrangeDimBrush}"
+                                            Visibility="{Binding HasRadioWarning, Converter={StaticResource BoolToVis}}">
+                                        <DockPanel>
+                                            <Button Content="Dismiss" DockPanel.Dock="Right" VerticalAlignment="Center"
+                                                    Margin="10,0,0,0" Style="{StaticResource GhostButton}"
+                                                    Command="{Binding DismissRadioWarningCommand}"/>
+                                            <TextBlock Text="{Binding RadioStatusMessage}" TextWrapping="Wrap"
+                                                       VerticalAlignment="Center" FontSize="12"
+                                                       Foreground="{StaticResource TextPrimaryBrush}"/>
+                                        </DockPanel>
+                                    </Border>
+
+                                    <ItemsControl ItemsSource="{Binding BluetoothRadios}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Border Padding="12,10" Margin="0,0,0,6" CornerRadius="8"
+                                                        Background="{StaticResource BgCardBrush}"
+                                                        BorderBrush="{StaticResource BorderSubtleBrush}" BorderThickness="1">
+                                                    <Grid>
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="*"/>
+                                                            <ColumnDefinition Width="Auto"/>
+                                                            <ColumnDefinition Width="Auto"/>
+                                                        </Grid.ColumnDefinitions>
+
+                                                        <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                                            <TextBlock Text="{Binding Name}" FontSize="13" FontWeight="Medium"
+                                                                       Foreground="{StaticResource TextPrimaryBrush}"
+                                                                       TextTrimming="CharacterEllipsis"/>
+                                                            <TextBlock Text="{Binding InstanceId}" FontSize="10" Margin="0,3,0,0"
+                                                                       Foreground="{StaticResource TextMutedBrush}"
+                                                                       TextTrimming="CharacterEllipsis"/>
+                                                        </StackPanel>
+
+                                                        <Border Grid.Column="1" CornerRadius="12" Padding="10,4" Margin="10,0"
+                                                                VerticalAlignment="Center">
+                                                            <Border.Style>
+                                                                <Style TargetType="Border">
+                                                                    <Setter Property="Background" Value="{StaticResource BgHoverBrush}"/>
+                                                                    <Style.Triggers>
+                                                                        <DataTrigger Binding="{Binding IsHealthy}" Value="True">
+                                                                            <Setter Property="Background" Value="{StaticResource AccentGreenDimBrush}"/>
+                                                                        </DataTrigger>
+                                                                    </Style.Triggers>
+                                                                </Style>
+                                                            </Border.Style>
+                                                            <TextBlock Text="{Binding StatusText}" FontSize="11"
+                                                                       Foreground="{StaticResource TextPrimaryBrush}"/>
+                                                        </Border>
+
+                                                        <Button Grid.Column="2" VerticalAlignment="Center"
+                                                                Command="{Binding DataContext.MakeRadioPreferredCommand,
+                                                                                  RelativeSource={RelativeSource AncestorType=Window}}"
+                                                                CommandParameter="{Binding}">
+                                                            <!-- An adapter that already works needs no switching; clicking it
+                                                                 only records the preference and disables the rivals. -->
+                                                            <Button.Style>
+                                                                <Style TargetType="Button" BasedOn="{StaticResource ModernButton}">
+                                                                    <Setter Property="Content" Value="Switch to this adapter"/>
+                                                                    <Style.Triggers>
+                                                                        <DataTrigger Binding="{Binding IsHealthy}" Value="True">
+                                                                            <Setter Property="Content" Value="Prefer this adapter"/>
+                                                                        </DataTrigger>
+                                                                    </Style.Triggers>
+                                                                </Style>
+                                                            </Button.Style>
+                                                            <Button.Visibility>
+                                                                <MultiBinding Converter="{StaticResource AllTrueToCollapsed}">
+                                                                    <Binding Path="IsPreferred"/>
+                                                                    <Binding Path="IsHealthy"/>
+                                                                </MultiBinding>
+                                                            </Button.Visibility>
+                                                        </Button>
+                                                    </Grid>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                            </Border>
+
                             <!-- Loading -->
-                            <StackPanel Grid.Row="1" HorizontalAlignment="Center" VerticalAlignment="Center"
+                            <StackPanel Grid.Row="2" HorizontalAlignment="Center" VerticalAlignment="Center"
                                         Visibility="{Binding IsLoadingBluetooth, Converter={StaticResource BoolToVis}}">
                                 <TextBlock Text="Loading Bluetooth devices..." FontSize="14"
                                            Foreground="{StaticResource TextMutedBrush}" HorizontalAlignment="Center"/>
                             </StackPanel>
 
                             <!-- Device List -->
-                            <ListView Grid.Row="1" ItemsSource="{Binding BluetoothDevices}"
+                            <ListView Grid.Row="2" ItemsSource="{Binding BluetoothDevices}"
                                       HorizontalContentAlignment="Stretch">
                                 <ListView.Style>
                                     <Style TargetType="ListView" BasedOn="{StaticResource DeviceListStyle}">

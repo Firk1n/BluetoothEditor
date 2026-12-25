@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
+using BluetoothEditor.Services;
 
 namespace BluetoothEditor.Helpers;
 
@@ -10,17 +11,33 @@ public static class ElevationHelper
 
     public static async Task<bool> SetAutoConnectAsync(string mac, bool enable)
     {
-        var helperPath = ResolveHelperPath();
-        if (helperPath == null) return false;
-
         // When disabling, restart BT service so it takes effect immediately
         // When enabling, restart the BT adapter (driver) so the change takes effect without reboot
         var command = enable ? "set-autoconnect-and-restart-adapter" : "set-autoconnect-and-restart";
 
+        return await RunElevatedAsync($"{command} {mac} {(enable ? "1" : "0")}");
+    }
+
+    /// <summary>
+    /// Makes <paramref name="instanceId"/> the only enabled Bluetooth radio. Prompts for UAC, so
+    /// callers must only reach here from an explicit user action — never from a background check.
+    /// </summary>
+    public static async Task<bool> SetActiveRadioAsync(string instanceId)
+    {
+        if (!BluetoothRadioService.IsValidRadioInstanceId(instanceId)) return false;
+
+        return await RunElevatedAsync($"set-active-radio \"{instanceId}\"");
+    }
+
+    private static async Task<bool> RunElevatedAsync(string arguments)
+    {
+        var helperPath = ResolveHelperPath();
+        if (helperPath == null) return false;
+
         var psi = new ProcessStartInfo
         {
             FileName = helperPath,
-            Arguments = $"{command} {mac} {(enable ? "1" : "0")}",
+            Arguments = arguments,
             Verb = "runas",
             UseShellExecute = true,
             WindowStyle = ProcessWindowStyle.Hidden

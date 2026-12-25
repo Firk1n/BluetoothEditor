@@ -39,6 +39,32 @@ public partial class MainWindow : Window
         _overlay = new DeviceSwitchOverlay();
         ViewModel.DeviceNotified += OnDeviceNotified;
         ViewModel.ActiveDeviceChanged += UpdateTrayTooltip;
+        ViewModel.RadioAttentionRequested += OnRadioAttentionRequested;
+
+        // The startup radio check ran in the view model's constructor, before the tray icon existed.
+        ViewModel.AnnouncePendingRadioWarning();
+    }
+
+    /// <summary>
+    /// Surfaces adapter drift where it will actually be seen. The app usually sits minimised in the
+    /// tray, so a message on the Bluetooth tab would go unread until something broke.
+    /// </summary>
+    private void OnRadioAttentionRequested(string message)
+    {
+        if (_trayIcon == null) return;
+
+        _trayIcon.BalloonTipTitle = "Bluetooth adapter needs attention";
+        _trayIcon.BalloonTipText = Truncate(message, 200);
+        _trayIcon.BalloonTipIcon = System.Windows.Forms.ToolTipIcon.Warning;
+        _trayIcon.ShowBalloonTip(10000);
+    }
+
+    private void ShowBluetoothTab()
+    {
+        ShowAndActivate();
+
+        if (BluetoothTab != null)
+            RootTabs.SelectedItem = BluetoothTab;
     }
 
     private void OnDeviceNotified(DeviceNotification notification)
@@ -163,6 +189,9 @@ public partial class MainWindow : Window
 
         _trayIcon.ContextMenuStrip = menu;
         _trayIcon.DoubleClick += (_, _) => Dispatcher.Invoke(ShowAndActivate);
+
+        // Clicking the adapter warning should land on the tab that can fix it, not just any window.
+        _trayIcon.BalloonTipClicked += (_, _) => Dispatcher.Invoke(ShowBluetoothTab);
     }
 
     private void BuildTrayMenu(System.Windows.Forms.ContextMenuStrip menu)
